@@ -2,7 +2,7 @@
 # Stand Dezember 2026. AGP 9 bringt Kotlin selbst mit ("built-in Kotlin");
 # die Version des Compose-Compiler-Plugins muss zur Kotlin-Version von AGP passen.
 agp = "9.5.3"
-kotlin = "2.4.10"
+kotlin = "2.5.0"
 compose = "1.13.1"
 material3 = "1.5.0"
 activityCompose = "1.12.0"
