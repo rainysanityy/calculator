@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Calculator</string>
+    <string name="clear_history">Clear history</string>
+    <string name="privacy_on">Screen protection on: no screenshots, hidden in recents</string>
+    <string name="privacy_off">Screen protection off</string>
+    <string name="err_syntax">Incomplete expression</string>
+    <string name="err_div_zero">Cannot divide by zero</string>
+    <string name="err_domain">Not defined</string>
+    <string name="err_overflow">Number too large</string>
+    <string name="err_too_long">Expression too long</string>
+    <string name="key_clear">Clear all</string>
+    <string name="key_backspace">Delete</string>
+    <string name="key_parens">Parentheses</string>
+    <string name="key_divide">Divide</string>
+    <string name="key_multiply">Multiply</string>
+    <string name="key_minus">Minus</string>
+    <string name="key_plus">Plus</string>
+    <string name="key_equals">Equals</string>
+    <string name="key_percent">Percent</string>
+    <string name="key_sqrt">Square root</string>
+    <string name="key_power">Power</string>
+    <string name="key_decimal">Decimal separator</string>
+</resources>

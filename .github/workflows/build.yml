@@ -1,0 +1,67 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Der Build darf nur lesen – kein Schreibzugriff aufs Repository.
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      HAS_KEYSTORE: ${{ secrets.KEYSTORE_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # Prüft auch die Checksumme des Gradle-Wrappers.
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Unit-Tests
+        run: ./gradlew --no-daemon testDebugUnitTest
+
+      - name: Release-APK (signiert)
+        if: env.HAS_KEYSTORE == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          KEYSTORE_FILE="$RUNNER_TEMP/release.jks" ./gradlew --no-daemon assembleRelease
+          rm -f "$RUNNER_TEMP/release.jks"
+
+      - name: Debug-APK (kein Signaturschlüssel hinterlegt)
+        if: env.HAS_KEYSTORE != 'true'
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: APK darf keine Android-Berechtigung anfordern
+        run: |
+          AAPT2="$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -n 1)"
+          for apk in app/build/outputs/apk/*/*.apk; do
+            echo "Prüfe $apk"
+            "$AAPT2" dump permissions "$apk"
+            if "$AAPT2" dump permissions "$apk" | grep -E "uses-permission: name='android\.permission\."; then
+              echo "::error::Die APK fordert eine Android-Berechtigung an."
+              exit 1
+            fi
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rechner-apk
+          path: app/build/outputs/apk/**/*.apk
+          if-no-files-found: error

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Nur für das Startfenster; die eigentliche Oberfläche zeichnet Compose (Material 3 Expressive). -->
+    <style name="Theme.Rechner" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@android:color/system_neutral1_50</item>
+    </style>
+</resources>

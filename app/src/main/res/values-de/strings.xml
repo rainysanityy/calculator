@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Rechner</string>
+    <string name="clear_history">Verlauf löschen</string>
+    <string name="privacy_on">Bildschirmschutz an: keine Screenshots, in der App-Übersicht verborgen</string>
+    <string name="privacy_off">Bildschirmschutz aus</string>
+    <string name="err_syntax">Unvollständiger Ausdruck</string>
+    <string name="err_div_zero">Division durch null nicht möglich</string>
+    <string name="err_domain">Nicht definiert</string>
+    <string name="err_overflow">Zahl zu groß</string>
+    <string name="err_too_long">Ausdruck zu lang</string>
+    <string name="key_clear">Alles löschen</string>
+    <string name="key_backspace">Löschen</string>
+    <string name="key_parens">Klammern</string>
+    <string name="key_divide">Geteilt</string>
+    <string name="key_multiply">Mal</string>
+    <string name="key_minus">Minus</string>
+    <string name="key_plus">Plus</string>
+    <string name="key_equals">Gleich</string>
+    <string name="key_percent">Prozent</string>
+    <string name="key_sqrt">Quadratwurzel</string>
+    <string name="key_power">Hoch</string>
+    <string name="key_decimal">Dezimaltrennzeichen</string>
+</resources>
