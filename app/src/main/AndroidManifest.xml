@@ -34,11 +34,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-
-        <!-- Angriffsfläche reduzieren: exportierten Profil-Receiver der Compose-Abhängigkeit entfernen. -->
-        <receiver
-            android:name="androidx.profileinstaller.ProfileInstallReceiver"
-            tools:node="remove" />
     </application>
 
 </manifest>
