@@ -9,7 +9,10 @@ val keystoreFile: String? = System.getenv("KEYSTORE_FILE")
 
 android {
     namespace = "io.github.rainysanityy.rechner"
-    compileSdk = 37
+    // Compose 1.13 verlangt mindestens das Minor-SDK 37.1.
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "io.github.rainysanityy.rechner"
