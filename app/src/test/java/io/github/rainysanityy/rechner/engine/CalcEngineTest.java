@@ -68,17 +68,45 @@ public class CalcEngineTest {
         assertEquals("1E-9", calc("1÷1E9"));
     }
 
+    @Test
+    public void scientific() throws CalcException {
+        assertEquals("0.5", calc("sin(30)"));
+        assertEquals("0", calc("sin(180)"));
+        assertEquals("1", calc("tan(45)"));
+        assertEquals("!DOMAIN", calc("tan(90)"));
+        assertEquals("0", CalcEngine.format(CalcEngine.evaluate("sin(π)", false)));
+        assertEquals("1", calc("ln(e)"));
+        assertEquals("3", calc("log(1000)"));
+        assertEquals("!DOMAIN", calc("ln(0)"));
+        assertEquals("6.28318530718", calc("2π"));
+        assertEquals("120", calc("5!"));
+        assertEquals("!DOMAIN", calc("2.5!"));
+        assertEquals("!OVERFLOW", calc("9!!"));
+        assertEquals("0.25", calc("sin(30)^2"));
+        assertEquals("!SYNTAX", calc("foo"));
+    }
+
+    @Test
+    public void displayFormat() {
+        assertEquals("1.234.567,891", DisplayFormat.localize("1234567.891", ',', '.', true));
+        assertEquals("1234567,891", DisplayFormat.localize("1234567.891", ',', '.', false));
+        assertEquals("1E1000", DisplayFormat.localize("1E1000", ',', '.', true));
+        assertEquals("1.000+2.000×3", DisplayFormat.localize("1000+2000×3", ',', '.', true));
+    }
+
     /** Beliebige Eingaben dürfen nie etwas anderes als eine CalcException auslösen. */
     @Test
     public void fuzzNeverCrashes() {
-        String chars = "0123456789.+−×÷^()%√E";
+        String[] tokens = {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "+", "−", "×", "÷", "^",
+                "(", ")", "%", "√", "E", "sin(", "cos(", "tan(", "ln(", "log(", "π", "e", "!", "l"};
         Random random = new Random(42);
         for (int i = 0; i < 100_000; i++) {
             StringBuilder sb = new StringBuilder();
             int n = random.nextInt(40);
-            for (int j = 0; j < n; j++) sb.append(chars.charAt(random.nextInt(chars.length())));
+            for (int j = 0; j < n; j++) sb.append(tokens[random.nextInt(tokens.length)]);
             try {
-                CalcEngine.format(CalcEngine.evaluate(sb.toString()));
+                DisplayFormat.localize(sb.toString(), ',', '.', true);
+                CalcEngine.format(CalcEngine.evaluate(sb.toString(), i % 2 == 0));
             } catch (CalcException expected) {
                 // ok
             } catch (Throwable t) {

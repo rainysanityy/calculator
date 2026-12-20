@@ -12,12 +12,16 @@ object CalcInput {
     const val TIMES = '\u00D7' // ×
     const val DIVIDE = '\u00F7' // ÷
     const val SQRT = '\u221A' // √
+    const val PI = '\u03C0' // π
+    const val EULER = 'e'
+
+    val FUNCTIONS: List<String> = listOf("sin", "cos", "tan", "ln", "log")
 
     private const val NONE = '\u0000'
     private const val BINARY_OPS = "+\u2212\u00D7\u00F7^"
 
     private fun endsOperand(c: Char): Boolean =
-        c.isDigit() || c == ')' || c == '%' || c == '.'
+        c.isDigit() || c == ')' || c == '%' || c == '.' || c == '!' || c == PI || c == EULER
 
     /** Hängt ein Zeichen an, wenn es an dieser Stelle sinnvoll ist; sonst bleibt der Ausdruck unverändert. */
     fun append(expr: String, key: Char): String {
@@ -48,9 +52,9 @@ object CalcInput {
                 else -> expr + key
             }
 
-            '%' -> if (endsOperand(last)) expr + key else expr
+            '%', '!' -> if (endsOperand(last)) expr + key else expr
 
-            SQRT, '(' -> expr + key
+            SQRT, '(', PI, EULER -> expr + key
 
             ')' -> {
                 val open = expr.count { it == '(' } - expr.count { it == ')' }
@@ -59,6 +63,22 @@ object CalcInput {
 
             else -> expr
         }
+    }
+
+    /** Fügt eine Funktion samt öffnender Klammer ein, z. B. "sin(". */
+    fun appendFunction(expr: String, name: String): String {
+        if (name !in FUNCTIONS) return expr
+        if (expr.length + name.length + 1 > CalcEngine.MAX_LENGTH) return expr
+        return "$expr$name("
+    }
+
+    /** Löscht ein Zeichen – eine Funktion wie "sin(" wird als Ganzes entfernt. */
+    fun backspace(expr: String): String {
+        for (name in FUNCTIONS) {
+            val token = "$name("
+            if (expr.endsWith(token)) return expr.dropLast(token.length)
+        }
+        return expr.dropLast(1)
     }
 
     /** Die kombinierte Klammertaste: schließt, wenn das gerade sinnvoll ist, sonst öffnet sie. */

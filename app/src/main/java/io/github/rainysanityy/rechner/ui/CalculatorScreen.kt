@@ -8,6 +8,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.PersistableBundle
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -30,7 +31,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalIconToggleButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -39,6 +40,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,8 +67,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.rainysanityy.rechner.CalcInput
 import io.github.rainysanityy.rechner.R
+import io.github.rainysanityy.rechner.Settings
 import io.github.rainysanityy.rechner.engine.CalcEngine
 import io.github.rainysanityy.rechner.engine.CalcException
+import io.github.rainysanityy.rechner.engine.DisplayFormat
 import java.text.DecimalFormatSymbols
 import kotlin.math.roundToInt
 
@@ -78,6 +82,11 @@ private const val KEY_PARENS = "( )"
 private const val KEY_BACKSPACE = "\u232B" // ⌫
 private const val KEY_EQUALS = "="
 private const val KEY_DECIMAL = "."
+private const val KEY_SQUARE = "x\u00B2" // x²
+private const val KEY_MORE = "fx"
+private const val KEY_ANGLE = "angle"
+private const val KEY_OPEN = "("
+private const val KEY_CLOSE = ")"
 
 private enum class Tone { Digit, Operator, Action, Equals, Clear }
 
@@ -112,16 +121,38 @@ private val keypad: List<List<KeySpec>> = listOf(
 
 private val extraKeys: List<KeySpec> = listOf(
     KeySpec(CalcInput.SQRT.toString(), Tone.Action, R.string.key_sqrt),
+    KeySpec(KEY_SQUARE, Tone.Action, R.string.key_square),
     KeySpec("^", Tone.Action, R.string.key_power),
+    KeySpec("!", Tone.Action, R.string.key_factorial),
+    KeySpec(KEY_MORE, Tone.Operator, R.string.key_more),
+)
+
+private val scientificKeys: List<List<KeySpec>> = listOf(
+    listOf(
+        KeySpec("sin", Tone.Action, R.string.key_sin),
+        KeySpec("cos", Tone.Action, R.string.key_cos),
+        KeySpec("tan", Tone.Action, R.string.key_tan),
+        KeySpec("ln", Tone.Action, R.string.key_ln),
+        KeySpec("log", Tone.Action, R.string.key_log),
+    ),
+    listOf(
+        KeySpec(CalcInput.PI.toString(), Tone.Action, R.string.key_pi),
+        KeySpec(CalcInput.EULER.toString(), Tone.Action, R.string.key_euler),
+        KeySpec(KEY_OPEN, Tone.Action, R.string.key_open_paren),
+        KeySpec(KEY_CLOSE, Tone.Action, R.string.key_close_paren),
+        KeySpec(KEY_ANGLE, Tone.Operator, R.string.key_angle),
+    ),
 )
 
 @Composable
 fun CalculatorScreen(
-    screenProtection: Boolean,
-    onScreenProtectionChange: (Boolean) -> Unit,
+    settings: Settings,
+    clearSignal: Int,
+    onSettingsChange: (Settings) -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
-    // Der gesamte Zustand lebt nur im Arbeitsspeicher. Es gibt keine Datei, keine Datenbank,
-    // keine SharedPreferences – nach dem Beenden der App ist alles weg.
+    // Ausdruck und Verlauf leben nur im Arbeitsspeicher und werden nie auf den Datenträger
+    // geschrieben – nach dem Beenden der App ist alles weg.
     var expression by rememberSaveable { mutableStateOf("") }
     var justEvaluated by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf<CalcException.Kind?>(null) }
@@ -132,15 +163,38 @@ fun CalculatorScreen(
         ),
     ) { mutableStateListOf<String>() }
 
-    val decimalSeparator = remember { DecimalFormatSymbols.getInstance().decimalSeparator }
+    var scientific by rememberSaveable { mutableStateOf(false) }
+    var handledClearSignal by rememberSaveable { mutableIntStateOf(clearSignal) }
+
+    val symbols = remember { DecimalFormatSymbols.getInstance() }
+    val decimalSeparator = symbols.decimalSeparator
+    val groupingSeparator = symbols.groupingSeparator
     val context = LocalContext.current
 
-    val preview: String? = remember(expression, justEvaluated) {
-        if (justEvaluated || expression.none { !it.isDigit() && it != '.' }) {
+    fun display(text: String): String =
+        DisplayFormat.localize(text, decimalSeparator, groupingSeparator, settings.grouping)
+
+    // "Beim Verlassen löschen": Die Activity meldet, dass die App im Hintergrund war.
+    LaunchedEffect(clearSignal) {
+        if (handledClearSignal != clearSignal) {
+            expression = ""
+            justEvaluated = false
+            error = null
+            history.clear()
+            handledClearSignal = clearSignal
+        }
+    }
+    LaunchedEffect(settings.keepHistory) {
+        if (!settings.keepHistory) history.clear()
+    }
+
+    val preview: String? = remember(expression, justEvaluated, settings.degrees) {
+        if (justEvaluated || expression.none { !it.isDigit() && it != '.' && it != 'E' }) {
             null
         } else {
             try {
-                CalcEngine.format(CalcEngine.evaluate(expression)).replace('-', CalcInput.MINUS)
+                CalcEngine.format(CalcEngine.evaluate(expression, settings.degrees))
+                    .replace('-', CalcInput.MINUS)
             } catch (e: CalcException) {
                 null
             }
@@ -156,16 +210,16 @@ fun CalculatorScreen(
             }
 
             KEY_BACKSPACE -> {
-                expression = if (justEvaluated) "" else expression.dropLast(1)
+                expression = if (justEvaluated) "" else CalcInput.backspace(expression)
                 justEvaluated = false
             }
 
             KEY_EQUALS -> {
                 if (expression.isNotEmpty()) {
                     try {
-                        val result = CalcEngine.format(CalcEngine.evaluate(expression))
+                        val result = CalcEngine.format(CalcEngine.evaluate(expression, settings.degrees))
                             .replace('-', CalcInput.MINUS)
-                        if (result != expression) {
+                        if (result != expression && settings.keepHistory) {
                             history.add(expression + HISTORY_SEPARATOR + result)
                             while (history.size > HISTORY_LIMIT) history.removeAt(0)
                         }
@@ -177,15 +231,35 @@ fun CalculatorScreen(
                 }
             }
 
+            KEY_MORE -> scientific = !scientific
+
+            KEY_ANGLE -> onSettingsChange(settings.copy(degrees = !settings.degrees))
+
             else -> {
-                val startsNew = id == KEY_PARENS || id == KEY_DECIMAL ||
-                    id[0] == CalcInput.SQRT || id[0].isDigit()
+                val isFunction = id in CalcInput.FUNCTIONS
+                val first = id[0]
+                val startsNew = isFunction || id == KEY_PARENS || id == KEY_OPEN || id == KEY_DECIMAL ||
+                    first == CalcInput.SQRT || first == CalcInput.PI || first == CalcInput.EULER ||
+                    first.isDigit()
                 val base = if (justEvaluated && startsNew) "" else expression
-                val key = if (id == KEY_PARENS) CalcInput.smartParen(base) else id[0]
-                expression = CalcInput.append(base, key)
+                expression = when {
+                    isFunction -> CalcInput.appendFunction(base, id)
+                    id == KEY_SQUARE -> {
+                        val withPower = CalcInput.append(base, '^')
+                        if (withPower != base && withPower.endsWith('^')) withPower + "2" else base
+                    }
+                    id == KEY_PARENS -> CalcInput.append(base, CalcInput.smartParen(base))
+                    else -> CalcInput.append(base, first)
+                }
                 justEvaluated = false
             }
         }
+    }
+
+    fun labelFor(spec: KeySpec): String = when (spec.id) {
+        KEY_DECIMAL -> decimalSeparator.toString()
+        KEY_ANGLE -> if (settings.degrees) "DEG" else "RAD"
+        else -> spec.id
     }
 
     Column(
@@ -211,17 +285,10 @@ fun CalculatorScreen(
                     Text(stringResource(R.string.clear_history))
                 }
             }
-            val protectionLabel =
-                stringResource(if (screenProtection) R.string.privacy_on else R.string.privacy_off)
-            FilledTonalIconToggleButton(
-                checked = screenProtection,
-                onCheckedChange = onScreenProtectionChange,
-            ) {
+            FilledTonalIconButton(onClick = onOpenSettings) {
                 Icon(
-                    painter = painterResource(
-                        if (screenProtection) R.drawable.ic_lock else R.drawable.ic_lock_open,
-                    ),
-                    contentDescription = protectionLabel,
+                    painter = painterResource(R.drawable.ic_tune),
+                    contentDescription = stringResource(R.string.settings),
                 )
             }
         }
@@ -245,8 +312,7 @@ fun CalculatorScreen(
                     val parts = entry.split(HISTORY_SEPARATOR)
                     if (parts.size == 2) {
                         Text(
-                            text = localize(parts[0], decimalSeparator) + " = " +
-                                localize(parts[1], decimalSeparator),
+                            text = display(parts[0]) + " = " + display(parts[1]),
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -263,16 +329,24 @@ fun CalculatorScreen(
             }
 
             ExpressionDisplay(
-                text = localize(expression, decimalSeparator),
+                text = display(expression),
                 emphasized = justEvaluated,
-                onLongPress = { if (expression.isNotEmpty()) copySensitive(context, localize(expression, decimalSeparator)) },
+                onLongPress = {
+                    if (expression.isNotEmpty()) {
+                        // Ohne Tausenderpunkte kopieren, damit der Wert überall wieder einfügbar ist.
+                        copySensitive(
+                            context,
+                            DisplayFormat.localize(expression, decimalSeparator, groupingSeparator, false),
+                        )
+                    }
+                },
             )
 
             val currentError = error
             Text(
                 text = when {
                     currentError != null -> stringResource(errorText(currentError))
-                    preview != null -> "= " + localize(preview, decimalSeparator)
+                    preview != null -> "= " + display(preview)
                     else -> ""
                 },
                 style = MaterialTheme.typography.headlineSmall,
@@ -289,18 +363,45 @@ fun CalculatorScreen(
             )
         }
 
-        // Zusatztasten
+        // Zusatztasten; die wissenschaftlichen Reihen klappen über "fx" auf
+        AnimatedVisibility(visible = scientific) {
+            Column {
+                scientificKeys.forEach { row ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        row.forEach { spec ->
+                            CalcButton(
+                                spec = spec,
+                                label = labelFor(spec),
+                                compact = true,
+                                haptics = settings.haptics,
+                                onClick = { press(spec.id) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight(),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp),
+                .height(44.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             extraKeys.forEach { spec ->
                 CalcButton(
                     spec = spec,
-                    label = spec.id,
+                    label = labelFor(spec),
                     compact = true,
+                    haptics = settings.haptics,
                     onClick = { press(spec.id) },
                     modifier = Modifier
                         .weight(1f)
@@ -327,8 +428,9 @@ fun CalculatorScreen(
                     row.forEach { spec ->
                         CalcButton(
                             spec = spec,
-                            label = if (spec.id == KEY_DECIMAL) decimalSeparator.toString() else spec.id,
+                            label = labelFor(spec),
                             compact = false,
+                            haptics = settings.haptics,
                             onClick = { press(spec.id) },
                             modifier = Modifier
                                 .weight(1f)
@@ -393,6 +495,7 @@ private fun CalcButton(
     spec: KeySpec,
     label: String,
     compact: Boolean,
+    haptics: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -424,7 +527,7 @@ private fun CalcButton(
 
     Surface(
         onClick = {
-            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            if (haptics) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
             onClick()
         },
         modifier = modifier
@@ -442,7 +545,7 @@ private fun CalcButton(
             Text(
                 text = label,
                 style = if (compact) {
-                    MaterialTheme.typography.titleLarge
+                    MaterialTheme.typography.titleMedium
                 } else {
                     MaterialTheme.typography.headlineMedium
                 },
@@ -452,9 +555,6 @@ private fun CalcButton(
         }
     }
 }
-
-private fun localize(text: String, decimalSeparator: Char): String =
-    if (decimalSeparator == '.') text else text.replace('.', decimalSeparator)
 
 private fun errorText(kind: CalcException.Kind): Int = when (kind) {
     CalcException.Kind.SYNTAX -> R.string.err_syntax

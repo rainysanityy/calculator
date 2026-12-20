@@ -18,8 +18,8 @@ android {
         applicationId = "io.github.rainysanityy.rechner"
         minSdk = 33
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
     }
 
     signingConfigs {
@@ -61,6 +61,11 @@ android {
     dependenciesInfo {
         includeInApk = false
         includeInBundle = false
+    }
+
+    lint {
+        textReport = true
+        checkReleaseBuilds = false
     }
 
     packaging {

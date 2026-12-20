@@ -6,6 +6,7 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Aktionen sind auf Commit-SHAs festgepinnt (Schutz vor manipulierten Tags).
 # Der Build darf nur lesen – kein Schreibzugriff aufs Repository.
 permissions:
   contents: read
@@ -17,20 +18,24 @@ jobs:
     env:
       HAS_KEYSTORE: ${{ secrets.KEYSTORE_BASE64 != '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: 21
 
       # Prüft auch die Checksumme des Gradle-Wrappers.
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       - name: Unit-Tests
         run: ./gradlew --no-daemon testDebugUnitTest
+
+      # Android Lint inklusive der Sicherheitsprüfungen; Fehler brechen den Build ab.
+      - name: Lint
+        run: ./gradlew --no-daemon lintDebug
 
       - name: Release-APK (signiert)
         if: env.HAS_KEYSTORE == 'true'
@@ -46,7 +51,11 @@ jobs:
 
       - name: Debug-APK (kein Signaturschlüssel hinterlegt)
         if: env.HAS_KEYSTORE != 'true'
-        run: ./gradlew --no-daemon assembleDebug
+        run: |
+          # Der Release-Build (R8, Ressourcen-Shrinking) wird mitgeprüft, auch wenn er
+          # ohne Schlüssel unsigniert bleibt und deshalb nicht ausgeliefert wird.
+          ./gradlew --no-daemon assembleDebug assembleRelease
+          rm -f app/build/outputs/apk/release/*-unsigned.apk
 
       - name: APK darf keine Android-Berechtigung anfordern
         run: |
@@ -60,7 +69,7 @@ jobs:
             fi
           done
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rechner-apk
           path: app/build/outputs/apk/**/*.apk

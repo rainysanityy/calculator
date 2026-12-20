@@ -18,34 +18,52 @@ import java.math.RoundingMode;
  *   term    := unary (('×' | '÷') unary | implizite Multiplikation)*
  *   unary   := '-' unary | '√' unary | power
  *   power   := postfix ('^' unary)?
- *   postfix := primary '%'*
- *   primary := zahl | '(' expr ')'
+ *   postfix := primary ('%' | '!')*
+ *   primary := zahl | '(' expr ')' | 'π' | 'e' | funktion primary
+ *   funktion := sin | cos | tan | ln | log
  */
 public final class CalcEngine {
 
     public static final int MAX_LENGTH = 256;
     private static final int MAX_DEPTH = 48;
     private static final int MAX_MAGNITUDE = 9999;      // |Zehnerexponent| eines Ergebnisses
-    private static final int MAX_INT_EXPONENT = 999;    // exakte Potenzierung bis zu diesem Exponenten
+    private static final int MAX_INT_EXPONENT = 999;
+    private static final int MAX_FACTORIAL = 3000;    // exakte Potenzierung bis zu diesem Exponenten
     private static final int DISPLAY_DIGITS = 12;
     private static final MathContext MC = MathContext.DECIMAL128;
     private static final MathContext MC_SQRT = new MathContext(40, RoundingMode.HALF_EVEN);
     private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
     private static final BigDecimal TWO = BigDecimal.valueOf(2);
+    private static final BigDecimal FULL_CIRCLE = BigDecimal.valueOf(360);
+    private static final BigDecimal PI = new BigDecimal("3.141592653589793238462643383279503");
+    private static final BigDecimal EULER = new BigDecimal("2.718281828459045235360287471352662");
+    private static final double LN10 = Math.log(10.0);
+    private static final MathContext MC_DOUBLE = new MathContext(15, RoundingMode.HALF_EVEN);
 
     private final String s;
+    private final boolean degrees;
     private int pos;
     private int depth;
 
-    private CalcEngine(String s) {
+    private CalcEngine(String s, boolean degrees) {
         this.s = s;
+        this.degrees = degrees;
     }
 
     /** Wertet einen Ausdruck aus. Fehlende schließende Klammern am Ende werden toleriert. */
     public static BigDecimal evaluate(String expression) throws CalcException {
+        return evaluate(expression, true);
+    }
+
+    /**
+     * Wertet einen Ausdruck aus. Fehlende schließende Klammern am Ende werden toleriert.
+     *
+     * @param degrees true: Winkelfunktionen rechnen in Grad, false: im Bogenmaß
+     */
+    public static BigDecimal evaluate(String expression, boolean degrees) throws CalcException {
         if (expression == null) throw new CalcException(CalcException.Kind.SYNTAX);
         if (expression.length() > MAX_LENGTH) throw new CalcException(CalcException.Kind.TOO_LONG);
-        CalcEngine p = new CalcEngine(normalize(expression));
+        CalcEngine p = new CalcEngine(normalize(expression), degrees);
         if (p.s.isEmpty()) throw new CalcException(CalcException.Kind.SYNTAX);
         BigDecimal v = p.expr();
         if (p.pos != p.s.length()) throw new CalcException(CalcException.Kind.SYNTAX);
@@ -56,6 +74,15 @@ public final class CalcEngine {
         StringBuilder sb = new StringBuilder(in.length());
         for (int i = 0; i < in.length(); i++) {
             char c = in.charAt(i);
+            if (c >= 'a' && c <= 'z' && c != 'e') {
+                if (in.startsWith("sin", i)) { sb.append('s'); i += 2; }
+                else if (in.startsWith("cos", i)) { sb.append('c'); i += 2; }
+                else if (in.startsWith("tan", i)) { sb.append('t'); i += 2; }
+                else if (in.startsWith("log", i)) { sb.append('g'); i += 2; }
+                else if (in.startsWith("ln", i)) { sb.append('l'); i += 1; }
+                else throw new CalcException(CalcException.Kind.SYNTAX);
+                continue;
+            }
             switch (c) {
                 case ' ': break;
                 case '\u2212': sb.append('-'); break;          // −
@@ -63,6 +90,8 @@ public final class CalcEngine {
                 case '\u00F7': case '/': sb.append('/'); break; // ÷
                 case ',': sb.append('.'); break;
                 case '\u221A': sb.append('r'); break;          // √
+                case '\u03C0': sb.append('p'); break;          // π
+                case 'e': case '!': sb.append(c); break;
                 case '+': case '-': case '^': case '(': case ')': case '%': case '.': case 'E':
                     sb.append(c); break;
                 default:
@@ -100,7 +129,8 @@ public final class CalcEngine {
             char c = peek();
             if (c == '*') { pos++; v = check(v.multiply(unary(), MC)); }
             else if (c == '/') { pos++; v = divide(v, unary()); }
-            else if (c == '(' || c == 'r' || ((isDigit(c) || c == '.') && afterGroup())) {
+            else if (c == '(' || c == 'r' || c == 'p' || c == 'e' || isFunction(c)
+                    || ((isDigit(c) || c == '.') && afterGroup())) {
                 v = check(v.multiply(unary(), MC)); // implizite Multiplikation: 2(3), 2√9, (2)3
             } else break;
         }
@@ -110,7 +140,7 @@ public final class CalcEngine {
     /** Eine Zahl darf nur direkt nach ')' oder '%' implizit multipliziert werden (nicht "1..2"). */
     private boolean afterGroup() {
         char prev = pos > 0 ? s.charAt(pos - 1) : '\0';
-        return prev == ')' || prev == '%';
+        return prev == ')' || prev == '%' || prev == '!' || prev == 'p' || prev == 'e';
     }
 
     private BigDecimal unary() throws CalcException {
@@ -135,9 +165,11 @@ public final class CalcEngine {
 
     private BigDecimal postfix() throws CalcException {
         BigDecimal v = primary();
-        while (peek() == '%') {
-            pos++;
-            v = v.divide(HUNDRED, MC);
+        while (true) {
+            char c = peek();
+            if (c == '%') { pos++; v = v.divide(HUNDRED, MC); }
+            else if (c == '!') { pos++; v = factorial(v); }
+            else break;
         }
         return v;
     }
@@ -151,7 +183,58 @@ public final class CalcEngine {
             else if (pos != s.length()) throw new CalcException(CalcException.Kind.SYNTAX);
             return v;
         }
+        if (c == 'p') { pos++; return PI; }
+        if (c == 'e') { pos++; return EULER; }
+        if (isFunction(c)) {
+            pos++;
+            enter();
+            BigDecimal arg = primary();
+            depth--;
+            return apply(c, arg);
+        }
         return number();
+    }
+
+    private static boolean isFunction(char c) {
+        return c == 's' || c == 'c' || c == 't' || c == 'l' || c == 'g';
+    }
+
+    private BigDecimal apply(char function, BigDecimal arg) throws CalcException {
+        if (function == 'l' || function == 'g') {
+            if (arg.signum() <= 0) throw new CalcException(CalcException.Kind.DOMAIN);
+            // Mantisse und Zehnerexponent getrennt, damit auch sehr große Zahlen funktionieren
+            int magnitude = arg.precision() - arg.scale() - 1;
+            double mantissa = arg.scaleByPowerOfTen(-magnitude).doubleValue();
+            double r = function == 'g'
+                    ? Math.log10(mantissa) + magnitude
+                    : Math.log(mantissa) + magnitude * LN10;
+            return fromDouble(r);
+        }
+        double x = degrees
+                ? Math.toRadians(arg.remainder(FULL_CIRCLE).doubleValue())
+                : arg.doubleValue();
+        if (Double.isNaN(x) || Double.isInfinite(x)) throw new CalcException(CalcException.Kind.DOMAIN);
+        if (function == 's') return fromDouble(Math.sin(x));
+        if (function == 'c') return fromDouble(Math.cos(x));
+        if (Math.abs(Math.cos(x)) < 1e-12) throw new CalcException(CalcException.Kind.DOMAIN);
+        return fromDouble(Math.tan(x));
+    }
+
+    private static BigDecimal fromDouble(double r) throws CalcException {
+        if (Double.isNaN(r)) throw new CalcException(CalcException.Kind.DOMAIN);
+        if (Double.isInfinite(r)) throw new CalcException(CalcException.Kind.OVERFLOW);
+        if (Math.abs(r) < 1e-14) return BigDecimal.ZERO; // Rundungsrauschen, z. B. sin(180°)
+        return new BigDecimal(r).round(MC_DOUBLE);
+    }
+
+    private static BigDecimal factorial(BigDecimal v) throws CalcException {
+        BigDecimal stripped = v.stripTrailingZeros();
+        if (stripped.signum() < 0 || stripped.scale() > 0) throw new CalcException(CalcException.Kind.DOMAIN);
+        if (stripped.compareTo(BigDecimal.valueOf(MAX_FACTORIAL)) > 0) throw new CalcException(CalcException.Kind.OVERFLOW);
+        int n = stripped.intValueExact();
+        BigDecimal r = BigDecimal.ONE;
+        for (int i = 2; i <= n; i++) r = r.multiply(BigDecimal.valueOf(i), MC);
+        return check(r);
     }
 
     private BigDecimal number() throws CalcException {
